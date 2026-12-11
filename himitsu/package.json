@@ -1,0 +1,24 @@
+{
+  "name": "himitsu",
+  "version": "1.0.0",
+  "description": "Himitsu — chat em tempo real para amigos: texto, fotos, vídeos, mensagens temporárias, contatos e notificações.",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "seed": "node scripts/seed.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "better-sqlite3": "^13.2.0",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "socket.io": "^4.8.4"
+  },
+  "type": "commonjs",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  }
+}
