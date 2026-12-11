@@ -1,0 +1,14 @@
+{
+  "name": "Himitsu",
+  "short_name": "Himitsu",
+  "description": "Chat para amigos, com fotos, vídeos e mensagens temporárias.",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#12111a",
+  "theme_color": "#12111a",
+  "icons": [
+    { "src": "./icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

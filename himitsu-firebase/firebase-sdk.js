@@ -1,0 +1,50 @@
+// Ponto de entrada do pacote do SDK do Firebase usado pelo site.
+// Gerado em docs/vendor/firebase.js com: npm run build:sdk
+export { initializeApp } from 'firebase/app';
+export {
+  getAuth,
+  connectAuthEmulator,
+  onAuthStateChanged,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signOut,
+  deleteUser,
+  browserLocalPersistence,
+  setPersistence,
+} from 'firebase/auth';
+export {
+  initializeFirestore,
+  connectFirestoreEmulator,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  doc,
+  collection,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  addDoc,
+  onSnapshot,
+  query,
+  where,
+  orderBy,
+  limit,
+  limitToLast,
+  startAfter,
+  writeBatch,
+  runTransaction,
+  serverTimestamp,
+  increment,
+  deleteField,
+  Timestamp,
+  documentId,
+} from 'firebase/firestore';
+export {
+  getStorage,
+  connectStorageEmulator,
+  ref,
+  uploadBytesResumable,
+  getDownloadURL,
+  deleteObject,
+} from 'firebase/storage';

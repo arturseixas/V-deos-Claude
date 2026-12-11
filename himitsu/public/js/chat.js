@@ -775,12 +775,16 @@ async function send() {
         }
       }
     } else {
+      view.textarea.value = '';
+      view.autosize();
       await post(`/conversations/${convId}/messages`, { body: text });
     }
-    if (view && view.convId === convId) {
+    // Só limpa se a pessoa não começou a escrever outra coisa enquanto enviava.
+    if (view && view.convId === convId && view.textarea.value.trim() === text) {
       view.textarea.value = '';
     }
   } catch (err) {
+    if (view && view.convId === convId && !view.textarea.value && !view.tray.length) view.textarea.value = text;
     notify.errorToast(err);
   } finally {
     if (view && view.convId === convId) {

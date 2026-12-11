@@ -1,0 +1,182 @@
+rules_version = '2';
+
+// Regras de segurança do Himitsu (Firestore).
+// Cole este arquivo em: Console do Firebase → Firestore Database → Regras → Publicar.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Funções auxiliares ----------
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function usernameDoc(n) { return /databases/$(database)/documents/usernames/$(n); }
+    function userDoc(u) { return /databases/$(database)/documents/users/$(u); }
+    function contactDoc(a, b) { return /databases/$(database)/documents/users/$(a)/contacts/$(b); }
+    function requestDoc(a, b) { return /databases/$(database)/documents/contactRequests/$(a + '_' + b); }
+    function convDoc(id) { return /databases/$(database)/documents/conversations/$(id); }
+    function isContact(a, b) { return exists(contactDoc(a, b)); }
+    function durations() { return [0, 30, 300, 3600, 86400, 604800]; }
+
+    function validProfile(d) {
+      return d.displayName is string && d.displayName.size() > 0 && d.displayName.size() <= 40
+        && d.statusText is string && d.statusText.size() <= 120
+        && (d.avatarUrl == null || (d.avatarUrl is string && d.avatarUrl.size() < 2048))
+        && d.lastActive is timestamp;
+    }
+
+    // ---------- Nomes de usuário (garantem unicidade) ----------
+
+    match /usernames/{name} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn()
+        && name.matches('^[a-z0-9_.]{3,20}$')
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == me()
+        && getAfter(userDoc(me())).data.username == name;
+      allow update, delete: if false;
+    }
+
+    // ---------- Perfis ----------
+
+    match /users/{userId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && userId == me()
+        && request.resource.data.keys().hasOnly(['username', 'displayName', 'avatarUrl', 'statusText', 'lastActive', 'createdAt'])
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.username is string
+        && getAfter(usernameDoc(request.resource.data.username)).data.uid == me()
+        && validProfile(request.resource.data);
+      allow update: if signedIn() && userId == me()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'statusText', 'lastActive'])
+        && validProfile(request.resource.data);
+      allow delete: if false;
+
+      // Amizade: dois documentos espelhados, criados ao aceitar um convite.
+      match /contacts/{contactId} {
+        allow read: if signedIn() && userId == me();
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['since'])
+          && request.resource.data.since == request.time
+          && ((userId == me() && exists(requestDoc(contactId, userId)))
+              || (contactId == me() && exists(requestDoc(userId, contactId))));
+        allow delete: if signedIn() && (userId == me() || contactId == me());
+        allow update: if false;
+      }
+
+      // Notificações persistentes (central do sininho).
+      match /notifications/{notificationId} {
+        allow read, delete: if signedIn() && userId == me();
+        allow update: if signedIn() && userId == me()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+        allow create: if signedIn() && validNotification(userId);
+      }
+    }
+
+    function validNotification(target) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['type', 'title', 'body', 'data', 'read', 'createdAt', 'from'])
+        && d.from == me() && d.read == false && d.createdAt == request.time
+        && d.title is string && d.title.size() <= 120
+        && d.body is string && d.body.size() <= 300
+        && d.data is map
+        && ((d.type == 'welcome' && target == me())
+            || (d.type == 'contact_request' && existsAfter(requestDoc(me(), target)))
+            || (d.type == 'contact_accepted' && existsAfter(contactDoc(target, me())))
+            || (d.type == 'group_added' && d.data.conversationId is string
+                && target in getAfter(convDoc(d.data.conversationId)).data.members
+                && me() in getAfter(convDoc(d.data.conversationId)).data.members));
+    }
+
+    // ---------- Convites de amizade ----------
+
+    match /contactRequests/{requestId} {
+      allow read: if signedIn() && (resource.data.from == me() || resource.data.to == me());
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['from', 'to', 'createdAt'])
+        && request.resource.data.from == me()
+        && request.resource.data.to is string
+        && request.resource.data.to != me()
+        && requestId == me() + '_' + request.resource.data.to
+        && request.resource.data.createdAt == request.time
+        && exists(userDoc(request.resource.data.to))
+        && !isContact(me(), request.resource.data.to);
+      allow delete: if signedIn() && (resource.data.from == me() || resource.data.to == me());
+      allow update: if false;
+    }
+
+    // ---------- Conversas ----------
+
+    match /conversations/{convId} {
+      allow get: if signedIn() && (resource == null || me() in resource.data.members);
+      allow list: if signedIn() && me() in resource.data.members;
+      allow create: if signedIn() && validNewConversation(convId);
+      allow update: if signedIn() && me() in resource.data.members && validConversationUpdate();
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if signedIn() && me() in get(convDoc(convId)).data.members;
+        allow create: if signedIn() && validMessage(convId);
+        // Quem enviou pode apagar; qualquer membro pode apagar uma mensagem temporária vencida.
+        allow delete: if signedIn() && me() in get(convDoc(convId)).data.members
+          && (resource.data.senderId == me()
+              || (resource.data.ttl > 0 && resource.data.createdAt + duration.value(resource.data.ttl, 's') <= request.time));
+        allow update: if false;
+      }
+    }
+
+    function validNewConversation(convId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['type', 'name', 'members', 'createdBy', 'createdAt', 'updatedAt', 'disappearingSeconds', 'lastMessage', 'reads', 'unread', 'muted', 'typing'])
+        && d.createdBy == me()
+        && d.members is list && me() in d.members
+        && d.createdAt == request.time && d.updatedAt == request.time
+        && d.disappearingSeconds in durations()
+        && ((d.type == 'direct' && d.members.size() == 2 && d.members[0] < d.members[1]
+             && convId == 'dm_' + d.members[0] + '_' + d.members[1]
+             && isContact(d.members[0], d.members[1]))
+            || (d.type == 'group' && !convId.matches('^dm_.*')
+                && d.name is string && d.name.size() > 0 && d.name.size() <= 50
+                && d.members.size() >= 2 && d.members.size() <= 50));
+    }
+
+    function validConversationUpdate() {
+      let d = request.resource.data;
+      let o = resource.data;
+      let keys = d.diff(o).affectedKeys();
+      return keys.hasOnly(['name', 'members', 'updatedAt', 'disappearingSeconds', 'lastMessage', 'reads', 'unread', 'muted', 'typing'])
+        && d.disappearingSeconds in durations()
+        && (!keys.hasAny(['name']) || (o.type == 'group' && d.name is string && d.name.size() > 0 && d.name.size() <= 50))
+        && (!keys.hasAny(['members']) || (o.type == 'group' && (
+              // adicionar pessoas
+              (d.members.hasAll(o.members) && d.members.size() <= 50)
+              // ou sair do grupo (remover só a si mesmo)
+              || (d.members.toSet() == o.members.toSet().difference([me()].toSet()) && d.members.size() == o.members.size() - 1))));
+    }
+
+    function validMessage(convId) {
+      let d = request.resource.data;
+      let c = getAfter(convDoc(convId)).data;
+      return me() in c.members
+        && d.keys().hasOnly(['senderId', 'type', 'text', 'media', 'createdAt', 'ttl', 'deleteAt'])
+        && d.senderId == me()
+        && d.createdAt == request.time
+        && d.type in ['text', 'image', 'video', 'system']
+        && d.text is string && d.text.size() <= 4000
+        && (c.type != 'direct' || isContact(c.members[0], c.members[1]))
+        && (d.type == 'system'
+              ? d.ttl == 0 && d.media == null
+              : d.ttl == c.disappearingSeconds)
+        // deleteAt: aproximado, só para a política de TTL do Firestore (opcional).
+        && (d.ttl == 0
+              ? d.deleteAt == null
+              : d.deleteAt is timestamp && d.deleteAt > request.time
+                && d.deleteAt < request.time + duration.value(d.ttl + 86400, 's'))
+        && ((d.type in ['image', 'video'])
+              ? d.media is map && d.media.keys().hasOnly(['url', 'path', 'mime', 'size', 'name'])
+                && d.media.path is string && d.media.path.matches('^media/' + convId + '/' + me() + '/.+')
+                && d.media.url is string && d.media.size is int
+              : d.media == null);
+    }
+  }
+}

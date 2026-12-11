@@ -1,0 +1,15 @@
+{
+  "name": "himitsu-firebase",
+  "private": true,
+  "description": "Regras do Firebase e build do SDK para o site do Himitsu (GitHub Pages).",
+  "scripts": {
+    "build:sdk": "esbuild firebase-sdk.js --bundle --format=esm --minify --target=es2020 --outfile=../docs/vendor/firebase.js",
+    "emulators": "firebase emulators:start --project demo-himitsu",
+    "test:rules": "node tests/rules.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "firebase": "^13.5.0",
+    "firebase-tools": "^15.39.0"
+  }
+}
